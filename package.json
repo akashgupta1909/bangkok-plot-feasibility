@@ -11,9 +11,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@countertype/clipper2-ts": "^1.5.4"
+    "@countertype/clipper2-ts": "^1.5.4",
+    "maplibre-gl": "^6.20.0",
+    "preact": "^11.2.0"
   },
   "devDependencies": {
+    "@preact/preset-vite": "^2.10.6",
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
