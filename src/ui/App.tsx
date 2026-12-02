@@ -359,6 +359,8 @@ function AssumptionsForm({ a, onChange }: { a: Assumptions; onChange: (a: Assump
       {num('Gross area per parking space (m²)', 'parkingGrossPerSpace', 1)}
       {num('Smallest floor plate (m²)', 'minPlate', 10)}
       {num('Narrowest wing (m)', 'minWing', 0.5)}
+      <label class="arow">Deepest residential plate (m)<input type="number" step={1} value={a.maxPlateDepth.condo}
+        onChange={(e) => { const v = Number((e.target as HTMLInputElement).value); if (v >= 0) onChange({ ...a, maxPlateDepth: { ...a.maxPlateDepth, condo: v, hotel: v } }); }} /></label>
       <label class="check"><input type="checkbox" checked={a.grassBlockPermeable} onChange={(e) => onChange({ ...a, grassBlockPermeable: (e.target as HTMLInputElement).checked })} /> Grass-block fire lane counts as permeable</label>
       <p class="muted small">Site assumed flat; road level = ground. Sellable shares: condo 75%, office 80%, hotel 65%, retail 70%.</p>
     </div>

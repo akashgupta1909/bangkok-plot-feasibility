@@ -1,7 +1,7 @@
 // Design generator (spec section 5). Searches a small grid with area arithmetic, builds the best candidates as
 // geometry, and keeps those the independent checker passes. Deterministic: same input, same output.
 import { area, difference, dropSlivers, intersect, offset, union, type Region, type Ring } from '../geometry/clip';
-import { type RoadRun, type Site, buildable, fireLane, hasAccessStrip } from '../geometry/envelope';
+import { BuildableCache, type RoadRun, type Site, fireLane, hasAccessStrip } from '../geometry/envelope';
 import {
   EXTRA_LARGE_M2, HIGH_RISE_M, classify, lowFloorHeights, largeBuildingSpaces, requiredOpenSpace, requiredPermeable,
   strictRoadWidthRequired, useLimit, type DistanceContext,
@@ -57,6 +57,9 @@ interface Candidate {
   G: number;
 }
 
+/** Rooftop core cap (one stair-and-lift core), m2. */
+const CORE_MAX = 150;
+
 const LOBBY = (plate: number) => Math.min(250, Math.max(50, 0.12 * plate));
 
 export function generateDesigns(g: GenContext): { designs: Design[]; blocked: BlockedDesign[]; noDesignReason?: string } {
@@ -64,7 +67,7 @@ export function generateDesigns(g: GenContext): { designs: Design[]; blocked: Bl
   return gen.run();
 }
 
-class Generator {
+export class Generator {
   site: Site;
   runs: RoadRun[];
   input: Input;
@@ -74,7 +77,8 @@ class Generator {
   main: RoadRun;
   frame: Frame;
   coarse: boolean;
-  cache = new Map<string, Region>();
+  bc: BuildableCache;
+  plateCache = new Map<Region, Map<Region, Region>>();
   blocked: BlockedDesign[] = [];
   aCappedBy10k = false;
   aBestUncapped = 0;
@@ -91,24 +95,29 @@ class Generator {
     this.main = [...pub].sort((x, y) => y.road.width - x.road.width || y.frontage - x.frontage)[0];
     this.frame = frameFor(this.main);
     this.coarse = g.coarse;
+    this.bc = new BuildableCache(g.site, (r) => dropSlivers(r, g.input.assumptions.minWing));
   }
 
   // ---------- buildable per floor, cached ----------
   B(ctx: DistanceContext, top: number, storey: number): Region {
-    const band = ctx.strict ? 's' : ctx.hTop <= 9 ? 'a' : ctx.hTop <= 15 ? 'b' : 'c';
-    const t = Math.ceil(top * 20) / 20; // round up to 5 cm: conservative and shareable
-    const key = `${band}|${t}|${storey >= 3 ? 3 : storey}`;
-    let r = this.cache.get(key);
-    if (!r) {
-      r = dropSlivers(buildable(this.site, ctx, t, storey), this.a.minWing);
-      this.cache.set(key, r);
-    }
-    return r;
+    return this.bc.get(ctx, top, storey);
   }
 
   clean(r: Region): Region {
     const d = dropSlivers(r, this.a.minWing);
     return largestPiece(d);
+  }
+
+  /** Hollow out parts deeper than the daylight limit (courtyard or atrium), keeping wings maxDepth deep. */
+  limitDepth(r: Region): Region {
+    const D = this.a.maxPlateDepth[this.use];
+    if (!D) return r;
+    // wings D deep: every point within D/2 of the outer wall or the courtyard wall
+    const core = offset(r, -D, 'round');
+    if (area(core) < 1) return r;
+    // keep the court at least as wide as a wing, so it is a real courtyard
+    const court = offset(offset(core, -this.a.minWing / 2, 'round'), this.a.minWing / 2, 'miter');
+    return this.clean(difference(r, area(court) > 1 ? offset(court, 0.01, 'miter') : core));
   }
 
   run() {
@@ -131,19 +140,31 @@ class Generator {
     }
     const passing: Design[] = [];
     const failing: Design[] = [];
+    const buildFailures = new Set<DesignKind>();
     for (const [, list] of byFamily) {
       list.sort((x, y) => y.sellable - x.sellable || y.G - x.G);
       let tries = 0;
       for (const c of list) {
         if (tries++ >= (this.coarse ? 2 : 5)) break;
         const d = this.build(c);
-        if (!d) continue;
+        if (!d) {
+          buildFailures.add(c.kind);
+          continue;
+        }
         if (d.pass) {
           passing.push(d);
           break;
         }
         if (!failing.some((f) => f.kind === d.kind)) failing.push(d);
       }
+    }
+
+    // C is only worth showing if it beats the single low-rise building
+    const bestA = passing.filter((d) => d.kind === 'A').reduce((m, d) => Math.max(m, d.sellable), 0);
+    const bestC = passing.filter((d) => d.kind === 'C').sort((x, y) => y.sellable - x.sellable)[0];
+    if (bestC && bestC.sellable <= bestA) {
+      for (let i = passing.length - 1; i >= 0; i--) if (passing[i].kind === 'C') passing.splice(i, 1);
+      this.blocked.push({ kind: 'C', name: 'C · Separate low-rise blocks', reason: `Fits, but gives less than the single low-rise building here (${Math.round(bestC.sellable).toLocaleString('en')} vs ${Math.round(bestA).toLocaleString('en')} m² sellable).` });
     }
 
     // best of each kind, then A's other shapes
@@ -164,6 +185,8 @@ class Generator {
       if (f) {
         const row = f.checks.find((r) => !r.pass)!;
         this.blocked.push({ kind: k, name, reason: `Best scheme fails "${row.rule}": required ${row.required}, actual ${row.actual}.` });
+      } else if (buildFailures.has(k)) {
+        this.blocked.push({ kind: k, name, reason: 'The rooftop stair and lift core does not fit within the height plane on the top floor.' });
       } else if (k === 'A' || k === 'C') {
         const g0 = area(this.B(this.lowCtx(8), this.lowLevels(1)[0].slab, 1));
         this.blocked.push({ kind: k, name, reason: g0 < this.a.minPlate ? `The allowed ground plate is ${Math.round(g0)} m², below the smallest usable plate (${this.a.minPlate} m²).` : 'No scheme meets open space, permeable area, parking and frontage together on this plot.' });
@@ -220,10 +243,15 @@ class Generator {
     const plates: Region[] = [];
     const areas: number[] = [];
     let prev = shape;
+    let prevB: Region | null = null;
     for (let k = 0; k < levels.length; k++) {
-      const start = firstPlate?.(k) ?? prev;
-      const p = this.clean(intersect(start, this.B(ctx, levels[k].slab, levels[k].storey)));
-      const A = area(p);
+      const first = firstPlate?.(k);
+      const start = first ?? prev;
+      const Bk = this.B(ctx, levels[k].slab, levels[k].storey);
+      // same allowed region as the floor below and same start: the plate is unchanged
+      const p = !first && k > 0 && Bk === prevB ? prev : this.clean(intersect(start, Bk));
+      prevB = Bk;
+      const A = k > 0 && p === prev ? areas[k - 1] : area(p);
       if (A < this.a.minPlate) break;
       plates.push(p);
       areas.push(A);
@@ -242,7 +270,7 @@ class Generator {
     const e = extent(g0, f);
     const out: { family: string; variant: string; region: Region }[] = [];
     const add = (family: string, variant: string, r: Region) => {
-      const c = this.clean(r);
+      const c = this.limitDepth(this.clean(r));
       if (area(c) >= this.a.minPlate) out.push({ family, variant, region: c });
     };
     const insets = this.coarse ? [0, 2] : [0, 1, 2, 3, 4.5, 6, 8];
@@ -408,51 +436,69 @@ class Generator {
   refineUnder10k(): Candidate[] {
     const out: Candidate[] = [];
     const maxN = this.maxLowStoreys();
-    const share = this.sellableShare();
-    for (const n of [maxN, maxN - 1].filter((x) => x >= 1)) {
-      const ctx = this.lowCtx(n);
-      const lv = this.lowLevels(n);
-      const g0 = this.clean(this.B(ctx, lv[0].slab, 1));
-      const evalT = (t: number) => {
-        const shape = this.clean(t > 0 ? offset(g0, -t, 'miter') : g0);
-        if (area(shape) < this.a.minPlate) return { ok: false, tooBig: false };
-        const ch = this.chain(shape, ctx, lv.slice(0, n - 1));
-        if (ch.plates.length < n - 1) return { ok: false, tooBig: false };
-        const below = n === 1 ? shape : ch.plates[n - 2];
-        const roof = this.roofPlate(below, ctx, lv[n - 1]);
-        if (area(roof) < this.a.minPlate) return { ok: false, tooBig: false };
-        const plates = [...ch.plates, roof];
-        const areasAbove = plates.map(area);
-        const fit = this.parkingFit(areasAbove, areasAbove[0], [], (G) => classify({ hSlab: lv[n - 1].slab, area: G }).large);
-        if (!fit) return { ok: false, tooBig: true };
-        if (fit.G >= EXTRA_LARGE_M2 - 1) return { ok: false, tooBig: true };
-        if (!this.frontageOk(plates[0])) return { ok: false, tooBig: false };
-        const drive = driveway(this.site, this.main, plates[0], this.frame);
-        if (!this.areaOk(fit.G, areasAbove[0], fit.req > 0 ? area(drive) : 0)) return { ok: false, tooBig: true };
-        const sellable = share * (areasAbove.reduce((s, x) => s + x, 0) - fit.pg);
-        const c: Candidate = {
-          kind: 'A', family: 'block', variant: `block following the allowed outline, ${t.toFixed(2)} m inset to stay under 10,000 m²; ${n} storeys`,
-          band: 'h23', G: fit.G, sellable, buildings: [this.lowPlan('Building', lv, plates, fit, fit.req > 0 ? drive : [])],
-        };
-        return { ok: true, tooBig: false, c };
-      };
-      let lo = 0, hi = 12;
-      let best: Candidate | undefined;
-      const atHi = evalT(hi);
-      if (!atHi.ok) continue;
-      best = atHi.c;
-      for (let i = 0; i < 10; i++) {
-        const mid = (lo + hi) / 2;
-        const r = evalT(mid);
-        if (r.ok) {
-          hi = mid;
-          best = r.c;
-        } else if (r.tooBig) lo = mid;
-        else break;
-      }
-      if (best) out.push(best);
+    for (const n of [maxN, maxN - 1].filter((x) => x >= 4)) {
+      const g0 = this.clean(this.B(this.lowCtx(n), this.lowLevels(n)[0].slab, 1));
+      const r = this.fitUnder10k(g0, n, 'Building');
+      if (r) out.push({ kind: 'A', family: r.family, variant: r.variant, band: 'h23', G: r.G, sellable: r.sellable, buildings: [r.plan] });
     }
     return out;
+  }
+
+  /**
+   * Largest low-rise building of n storeys taken from `region` that stays under 10,000 m² and passes the area
+   * screens: first a uniform inset of the outline, else a compact block along the road (for large plots).
+   */
+  fitUnder10k(region: Region, n: number, name: string, givenDrive?: Region) {
+    const ctx = this.lowCtx(n);
+    const lv = this.lowLevels(n);
+    const share = this.sellableShare();
+    const f = this.frame;
+    const e = extent(region, f);
+    type R = { ok: true; plan: BuildingPlan; G: number; sellable: number } | { ok: false; tooBig: boolean };
+    const evalShape = (raw: Region): R => {
+      const shape = this.limitDepth(this.clean(raw));
+      if (area(shape) < this.a.minPlate) return { ok: false, tooBig: false };
+      const ch = this.chain(shape, ctx, lv.slice(0, n - 1));
+      if (ch.plates.length < n - 1) return { ok: false, tooBig: false };
+      const below = n === 1 ? shape : ch.plates[n - 2];
+      const roof = this.roofPlate(below, ctx, lv[n - 1]);
+      if (area(roof) < this.a.minPlate) return { ok: false, tooBig: false };
+      const plates = [...ch.plates, roof];
+      const areasAbove = plates.map(area);
+      const fit = this.parkingFit(areasAbove, areasAbove[0], [], (G) => classify({ hSlab: lv[n - 1].slab, area: G }).large);
+      if (!fit || fit.G >= EXTRA_LARGE_M2 - 1) return { ok: false, tooBig: true };
+      if (!this.frontageOk(plates[0])) return { ok: false, tooBig: false };
+      const drive = givenDrive ?? driveway(this.site, this.main, plates[0], f);
+      if (!givenDrive && !this.areaOk(fit.G, areasAbove[0], fit.req > 0 ? area(drive) : 0)) return { ok: false, tooBig: true };
+      const sellable = share * (areasAbove.reduce((s, x) => s + x, 0) - fit.pg);
+      return { ok: true, plan: this.lowPlan(name, lv, plates, fit, fit.req > 0 ? drive : []), G: fit.G, sellable };
+    };
+    // q in [0, 1]: 0 = largest shape, 1 = smallest
+    const search = (shapeAt: (q: number) => Region) => {
+      const small = evalShape(shapeAt(1));
+      if (!small.ok) return null;
+      let best = small, lo = 0, hi = 1;
+      for (let i = 0; i < 9; i++) {
+        const mid = (lo + hi) / 2;
+        const r = evalShape(shapeAt(mid));
+        if (r.ok) (hi = mid), (best = r);
+        else if (r.tooBig) lo = mid;
+        else break;
+      }
+      return best;
+    };
+    const minDim = Math.min(e.s1 - e.s0, e.t1 - e.t0);
+    const tMax = Math.max(0, minDim / 2 - this.a.minWing);
+    const viaInset = search((q) => (q > 0 ? offset(region, -q * tMax, 'miter') : region));
+    if (viaInset) return { ...viaInset, family: 'block', variant: `block following the allowed outline, inset to stay under 10,000 m²; ${n} storeys` };
+    const D = Math.min(e.t1 - e.t0, 20);
+    const mid = (e.s0 + e.s1) / 2, W = e.s1 - e.s0;
+    const viaCompact = search((q) => {
+      const len = W - q * (W - 15);
+      return intersect(region, [frameRect(f, mid - len / 2, mid + len / 2, e.t0 - 1, e.t0 + D)]);
+    });
+    if (viaCompact) return { ...viaCompact, family: 'compact', variant: `compact block along the road, ${D.toFixed(0)} m deep, sized to stay under 10,000 m²; ${n} storeys` };
+    return null;
   }
 
   // ---------- B: podium + tower ----------
@@ -482,25 +528,37 @@ class Generator {
       this.blocked.push({ kind: 'B', name, reason: `With 6 m setbacks all round the allowed ground plate is ${Math.round(area(g0))} m², below ${a.minPlate} m².` });
       return out;
     }
-    const insets = this.coarse ? [0, 3, 6] : [0, 1.5, 3, 4.5, 6, 8, 10];
-    const towerInsets = this.coarse ? [0, 4] : [0, 3, 6];
-    const podiums = this.coarse ? [1, 2] : [0, 1, 2, 3, 4];
+    // insets scale with the plate so large plots also get compact towers (permeable area outside the fire lane)
+    const L = Math.sqrt(area(g0));
+    const r05 = (x: number) => Math.round(x * 2) / 2;
+    const insets = (this.coarse ? [0, 0.12] : [0, 0.05, 0.1, 0.18, 0.28]).map((f) => r05(f * L));
+    const towerInsets = (this.coarse ? [0] : [0, 0.1]).map((f) => r05(f * L));
+    const podiums = this.coarse ? [2] : [0, 2, 4];
     const capG = 7 * this.S;
     let reasonSeen = '';
-    for (const t of insets) {
-      const pod = this.clean(t ? offset(g0, -t, 'miter') : g0);
+    const minPerm = requiredPermeable(this.S, 0, this.use).value;
+    for (const t of [...new Set(insets)]) {
+      const pod = this.limitDepth(this.clean(t ? offset(g0, -t, 'miter') : g0));
       const podA = area(pod);
       if (podA < a.minPlate) continue;
-      // fire lane inside the plot; access strip; frontage shape
       const lane = fireLane(pod);
       if (area(difference(lane, [this.site.ring])) > 0.05) { reasonSeen ||= 'the 6 m fire lane does not fit inside the plot'; continue; }
-      if (!okRuns.some((r) => hasAccessStrip(this.site, r, pod).ok)) { reasonSeen ||= 'no 12 m clear strip from the road to the building'; continue; }
-      if (!this.frontageOk(pod)) { reasonSeen ||= 'ground floor does not face the road enough (BKK cl.53)'; continue; }
       const drive = driveway(this.site, this.main, pod, this.frame);
       const blockedGround = area(difference(union(lane, drive), pod));
       const laneBlock = a.grassBlockPermeable ? area(difference(drive, pod)) : blockedGround;
-      for (const t2 of towerInsets) {
-        const towerShape = this.clean(t2 ? offset(pod, -t2, 'miter') : pod);
+      if (this.S - podA - laneBlock < minPerm) { reasonSeen ||= 'too little permeable ground outside the building and its fire lane'; continue; }
+      // access strip and road face: checked once per podium, only if a candidate gets that far
+      let access: boolean | undefined;
+      const accessOk = () => {
+        if (access === undefined) {
+          access = okRuns.some((r) => hasAccessStrip(this.site, r, pod).ok);
+          if (!access) reasonSeen ||= 'no 12 m clear strip from the road to the building';
+          else if (!this.frontageOk(pod)) { access = false; reasonSeen ||= 'ground floor does not face the road enough (BKK cl.53)'; }
+        }
+        return access;
+      };
+      for (const t2 of [...new Set(towerInsets)]) {
+        const towerShape = this.limitDepth(this.clean(t2 ? offset(pod, -t2, 'miter') : pod));
         if (area(towerShape) < a.minPlate) continue;
         for (const p of podiums) {
           // levels: ground, p parking podium floors, tower floors
@@ -515,24 +573,42 @@ class Generator {
           for (let i = 0; i < 150; i++) pushLv(typ);
           const ch = this.chain(pod, ctx, levels, (k) => (k === p + 1 ? towerShape : null));
           if (ch.plates.length < p + 2) continue;
-          // tallest n under the caps; scan down from the most floors that fit the floor-area cap
           let cum = 0, nCap = 0;
           for (let k = 0; k < ch.areas.length; k++) {
             cum += ch.areas[k];
             if (cum > Math.min(capG, capPerBuilding)) break;
             nCap = k + 1;
           }
-          for (let n = nCap; n >= p + 2; n--) {
+          const tryN = (n: number) => {
             const roof = this.roofPlate(ch.plates[n - 2], ctx, levels[n - 1]);
-            if (area(roof) < a.minPlate) continue;
+            if (area(roof) < a.minPlate) return null;
             const plates = [...ch.plates.slice(0, n - 1), roof];
             const areasAbove = plates.map(area);
             const podium = areasAbove.slice(1, 1 + p);
             const fit = this.parkingFit(areasAbove, podA, podium, () => true);
-            if (!fit) continue;
-            if (fit.G > capPerBuilding || !this.areaOk(fit.G, podA, laneBlock)) continue;
+            if (!fit) return null;
+            if (fit.G > capPerBuilding || !this.areaOk(fit.G, podA, laneBlock)) return null;
             const useAbove = areasAbove.slice(1 + p).reduce((s, x) => s + x, 0);
-            if (!this.useAllowed(fit.G, useAbove)) continue;
+            if (!this.useAllowed(fit.G, useAbove)) return null;
+            return { n, plates, areasAbove, podium, fit };
+          };
+          // largest feasible n: constraints tighten with height, so bisect, then step down a little
+          let lo = p + 2, hi = nCap, found: ReturnType<typeof tryN> = null;
+          if (hi < lo) continue;
+          const top = tryN(hi);
+          if (top) found = top;
+          else {
+            while (hi - lo > 1) {
+              const mid = Math.floor((lo + hi) / 2);
+              const r = tryN(mid);
+              if (r) (lo = mid), (found = r);
+              else hi = mid;
+            }
+            if (!found) found = tryN(lo);
+          }
+          if (!found || !accessOk()) continue;
+          {
+            const { n, plates, areasAbove, podium, fit } = found;
             const parkingAbove = [fit.pg, ...podium, ...areasAbove.slice(1 + p).map(() => 0)];
             const uses: FloorUse[] = areasAbove.map((_, i) => (i === 0 ? (fit.pg > 0 ? 'lobby' : this.use) : i <= p ? 'parking' : this.use));
             const sellable = share * (areasAbove.reduce((s, x) => s + x, 0) - parkingAbove.reduce((s, x) => s + x, 0));
@@ -542,7 +618,6 @@ class Generator {
               variant: `${p} podium parking floor${p === 1 ? '' : 's'}, tower ${t2 ? `${t2} m inside the podium` : 'flush with the podium'}; ${n} storeys`,
               buildings: [{ name: 'Tower', strict: true, levels: lvN, plates, uses, parkingAbove, basements: fit.b, basementRegion: pod, podiumStoreys: 1 + p, drive }],
             });
-            break;
           }
         }
       }
@@ -586,7 +661,7 @@ class Generator {
         for (let j = 0; j < k; j++) {
           const c0 = j === 0 ? bounds[0] : bounds[j] + gap / 2;
           const c1 = j === k - 1 ? bounds[k] : bounds[j + 1] - gap / 2;
-          parts.push(this.clean(slice(c0, c1)));
+          parts.push(this.limitDepth(this.clean(slice(c0, c1))));
         }
         if (parts.some((p) => area(p) < this.a.minPlate)) continue;
         // drives: rear blocks (depth split) need a 6 m drive past the front ones, along one side
@@ -610,29 +685,15 @@ class Generator {
         let ok = true;
         for (let j = 0; j < k && ok; j++) {
           let done = false;
-          for (const t of [0, 1, 2, 3, 4, 6]) {
-            const shape = this.clean(t ? offset(parts[j], -t, 'miter') : parts[j]);
-            if (area(shape) < this.a.minPlate) break;
-            if (!this.frontageOk(shape) && orient === 'width') continue;
-            const ch = this.chain(shape, ctx, lv.slice(0, maxN - 1));
-            for (let n = Math.min(maxN, ch.plates.length + 1); n >= 4; n--) {
-              const below = ch.plates[n - 2];
-              if (!below) continue;
-              const lvn = this.lowLevels(n);
-              const roof = this.roofPlate(below, this.lowCtx(n), lvn[n - 1]);
-              if (area(roof) < this.a.minPlate) continue;
-              const plates = [...ch.plates.slice(0, n - 1), roof];
-              const areasAbove = plates.map(area);
-              const fit = this.parkingFit(areasAbove, areasAbove[0], [], (g) => classify({ hSlab: lvn[n - 1].slab, area: g }).large);
-              if (!fit || fit.G >= EXTRA_LARGE_M2) continue;
-              plans.push({ ...this.lowPlan(`Block ${String.fromCharCode(65 + j)}`, lvn, plates, fit, fit.req > 0 ? drives[j] ?? [] : []) });
-              G += fit.G;
-              fp += areasAbove[0];
-              sell += share * (areasAbove.reduce((s, x) => s + x, 0) - fit.pg);
-              done = true;
-              break;
-            }
-            if (done) break;
+          for (const n of [maxN, maxN - 1].filter((x) => x >= 4)) {
+            const r = this.fitUnder10k(parts[j], n, `Block ${String.fromCharCode(65 + j)}`, drives[j] ?? []);
+            if (!r) continue;
+            plans.push(r.plan);
+            G += r.G;
+            fp += area(r.plan.plates[0]);
+            sell += r.sellable;
+            done = true;
+            break;
           }
           if (!done) ok = false;
         }
@@ -721,7 +782,7 @@ class Generator {
   /** Rooftop core: square of coreShare of the top plate, inside the plate and the core's height plane. */
   placeCore(top: Region, allowed: Region): Region | null {
     const A = area(top);
-    const side = Math.sqrt(this.a.coreShare * A);
+    const side = Math.sqrt(Math.min(this.a.coreShare * A, CORE_MAX));
     const room = offset(intersect(top, allowed), -(side / 2) * Math.SQRT2 - 0.05, 'round');
     if (area(room) <= 0) return null;
     // as close to the plate's centre as the room allows

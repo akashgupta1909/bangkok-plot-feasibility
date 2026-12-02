@@ -60,6 +60,8 @@ export interface Assumptions {
   personsPerUnit: number; // 2
   minPlate: number; // 150
   minWing: number; // 8
+  /** Deepest floor plate, window to window (daylight); 0 = no limit. */
+  maxPlateDepth: Record<UseType, number>;
   grassBlockPermeable: boolean; // false
 }
 
@@ -81,6 +83,7 @@ export const DEFAULT_ASSUMPTIONS: Assumptions = {
   personsPerUnit: 2,
   minPlate: 150,
   minWing: 8,
+  maxPlateDepth: { condo: 25, hotel: 25, office: 45, retail: 0 },
   grassBlockPermeable: false,
 };
 

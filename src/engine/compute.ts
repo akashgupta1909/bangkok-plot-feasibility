@@ -1,7 +1,7 @@
 // One full computation: plot -> rules, envelopes, designs. Pure; runs in the worker and in tests.
 import { area, dropSlivers, type Region } from '../geometry/clip';
 import {
-  BANDS, type Band, type PreviewRule, type Site, buildable, roadRuns,
+  BANDS, BuildableCache, type Band, type PreviewRule, type Site, buildable, roadRuns,
 } from '../geometry/envelope';
 import { centroidLngLat, isPlotError, makeProjection, normalisePlot } from '../geometry/plot';
 import {
@@ -78,6 +78,7 @@ export function envelopeFor(site: Site, band: Band, a: Assumptions, coarse: bool
   }
   // In the strict band only the height plane changes with h, so each floor is computed at its own top; when
   // coarse, compute every third floor and reuse it below (still conservative: area never grows with h).
+  const bc = new BuildableCache(site, (r) => dropSlivers(r, minW));
   let cached: Region | null = null;
   for (let i = 0; i < levels.length; i++) {
     const lv = levels[i];
@@ -87,7 +88,7 @@ export function envelopeFor(site: Site, band: Band, a: Assumptions, coarse: bool
     else {
       // in the coarse case use the top of the third floor up, so reuse stays on the safe side
       const probeTop = coarse && band === 'strict' ? levels[Math.min(i + 2, levels.length - 1)].slab + a.parapet : last.top;
-      region = dropSlivers(buildable(site, ctx, probeTop, lv.storey, off), minW);
+      region = bc.get(ctx, probeTop, lv.storey, off);
       cached = region;
     }
     const ar = area(region);

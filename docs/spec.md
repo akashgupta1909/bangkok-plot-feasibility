@@ -132,13 +132,14 @@ buildings, i.e. hotel and retail [T: BKK 1(109)].
 |---|---|
 | Low-rise (A, C): ground / typical floor (m) | 3.3 / 2.8. Generator may raise typical up to 3.2 while keeping H_slab < 23 |
 | Tower (B): ground / residential / office / hotel / retail / parking floor (m) | 4.5 / 3.2 / 4.0 / 3.2 / 4.5 / 3.0 |
-| Parapet / rooftop core (lift, stair) | 1.2 m at roof edge / 3.5 m high, 8% of top plate, centred |
+| Parapet / rooftop core (lift, stair) | 1.2 m at roof edge / 3.5 m high, 8% of top plate (at most 150 m2), centred |
 | Sellable or lettable share of above-ground non-parking floor area | condo 0.75, office 0.80, hotel 0.65, retail 0.70 |
 | Use area for parking rates (office, retail) | 0.85 of gross non-parking |
 | Average condo unit / hotel room gross | 45 m2 / 40 m2 |
 | Gross area per parking space | 35 m2 |
 | Persons per condo unit (green area warning) | 2 |
 | Smallest usable floor plate / narrowest wing | 150 m2 / 8 m |
+| Deepest wing, window to window (daylight) | condo and hotel 25 m, office 45 m, retail none; floor more than this from the outside wall becomes a courtyard |
 | Grass-block fire lane counts as permeable | off |
 | Site | flat; road level = ground |
 

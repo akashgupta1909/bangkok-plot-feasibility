@@ -118,6 +118,39 @@ export function forbiddenZones(site: Site, c: DistanceContext, h: number, storey
   return out;
 }
 
+/**
+ * Cache of buildable regions keyed by the set of edge distances that produce them. Below the height where the
+ * road height plane binds, every floor has the same distances, so the region (and the plate) is reused.
+ */
+export class BuildableCache {
+  private map = new Map<string, Region>();
+  private runs: RoadRun[];
+  constructor(private site: Site, private post: (r: Region) => Region = (r) => r) {
+    this.runs = roadRuns(site).runs;
+  }
+  key(c: DistanceContext, h: number, storey: number, off?: Set<PreviewRule>): string {
+    const n = this.site.ring.length;
+    const ds: number[] = [];
+    for (const run of this.runs) ds.push(without(roadDistance(run.road.width, c, h), off, 'road').d);
+    for (let i = 0; i < n; i++) {
+      const t = this.site.tags[i];
+      if (t.kind === 'road' && this.runs.some((r) => r.edges.includes(i))) continue;
+      ds.push(without(t.kind === 'water' && t.water ? waterDistance(t.water, c, storey) : neighbourDistance(c, storey), off, 'edge').d);
+    }
+    // round up to 1 mm: conservative
+    return ds.map((d) => Math.ceil(d * 1000 - 1e-6)).join(',');
+  }
+  get(c: DistanceContext, h: number, storey: number, off?: Set<PreviewRule>): Region {
+    const k = this.key(c, h, storey, off);
+    let r = this.map.get(k);
+    if (!r) {
+      r = this.post(buildable(this.site, c, h, storey, off));
+      this.map.set(k, r);
+    }
+    return r;
+  }
+}
+
 export function buildable(site: Site, c: DistanceContext, h: number, storey: number, off?: Set<PreviewRule>): Region {
   const zones = forbiddenZones(site, c, h, storey, off);
   return difference([site.ring], union(...zones.map((z) => z.zone)));
