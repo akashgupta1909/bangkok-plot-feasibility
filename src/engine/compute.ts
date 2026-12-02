@@ -1,7 +1,7 @@
 // One full computation: plot -> rules, envelopes, designs. Pure; runs in the worker and in tests.
 import { area, dropSlivers, type Region } from '../geometry/clip';
 import {
-  BANDS, type Band, type Site, buildable, roadRuns,
+  BANDS, type Band, type PreviewRule, type Site, buildable, roadRuns,
 } from '../geometry/envelope';
 import { centroidLngLat, isPlotError, makeProjection, normalisePlot } from '../geometry/plot';
 import {
@@ -63,7 +63,7 @@ const BAND_LIMITS: Record<Exclude<Band, 'strict'>, { top: number; slab: number }
   h23: { top: 1000, slab: 23 },
 };
 
-export function envelopeFor(site: Site, band: Band, a: Assumptions, coarse: boolean, typicalTower: number, use: UseType = 'condo'): Envelope {
+export function envelopeFor(site: Site, band: Band, a: Assumptions, coarse: boolean, typicalTower: number, use: UseType = 'condo', off?: Set<PreviewRule>): Envelope {
   const def = BANDS.find((b) => b.id === band)!;
   const ctx: DistanceContext = def.ctx;
   const floors: Floor[] = [];
@@ -87,14 +87,14 @@ export function envelopeFor(site: Site, band: Band, a: Assumptions, coarse: bool
     else {
       // in the coarse case use the top of the third floor up, so reuse stays on the safe side
       const probeTop = coarse && band === 'strict' ? levels[Math.min(i + 2, levels.length - 1)].slab + a.parapet : last.top;
-      region = dropSlivers(buildable(site, ctx, probeTop, lv.storey), minW);
+      region = dropSlivers(buildable(site, ctx, probeTop, lv.storey, off), minW);
       cached = region;
     }
     const ar = area(region);
     if (band === 'strict' && ar < a.minPlate) break;
     floors.push({ storey: lv.storey, base: lv.base, top: band === 'strict' ? lv.slab : lv.top, region, area: ar });
   }
-  const ground = dropSlivers(buildable(site, ctx, levels[0]?.top ?? 3, 1), minW);
+  const ground = dropSlivers(buildable(site, ctx, levels[0]?.top ?? 3, 1, off), minW);
   const maxHeight = floors.length ? floors[floors.length - 1].top : 0;
   const volume = floors.reduce((s, f) => s + f.area * (f.top - f.base), 0);
   return { band, label: def.label, floors, groundBuildable: ground, maxHeight, volume };
@@ -177,6 +177,10 @@ export function compute(input: Input, coarse = false): Result {
   const typical = a.towerFloor[input.use];
   const envelopes = (['h9', 'h15', 'h23', 'strict'] as Band[]).map((b) => envelopeFor(site, b, a, coarse, typical, input.use));
 
+  let previewEnvelope: Envelope | undefined;
+  if (input.preview && input.preview.off.length)
+    previewEnvelope = envelopeFor(site, input.preview.band, a, coarse, typical, input.use, new Set(input.preview.off));
+
   const gen = blocked
     ? { designs: [], blocked: [], noDesignReason: blocked }
     : generateDesigns({ site, runs, input, envelopes, coarse });
@@ -191,6 +195,7 @@ export function compute(input: Input, coarse = false): Result {
     warnings,
     notChecked,
     envelopes,
+    previewEnvelope,
     blocked,
     designs: gen.designs,
     blockedDesigns: gen.blocked,

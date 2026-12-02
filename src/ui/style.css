@@ -114,3 +114,9 @@ tr.fail td { background: #fff5f5; }
 .st-A { background: #eef2ff; color: #4338ca; }
 .rules td:first-child { width: 32%; }
 .rules td:nth-child(2) { width: 44%; }
+
+.bars { display: flex; flex-direction: column; gap: 5px; }
+.bar-row { display: grid; grid-template-columns: 96px 110px 1fr; gap: 8px; align-items: center; }
+.bar { height: 8px; background: #eef0f2; border-radius: 4px; overflow: hidden; display: block; }
+.bar .fill { display: block; height: 100%; background: #60a5fa; }
+.bar .fill.full { background: #f59e0b; }

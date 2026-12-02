@@ -81,12 +81,30 @@ export interface ForbiddenPart {
  * Forbidden zones at height h (top of the floor's walls) for a building with context c, on storey `storey`.
  * `only` limits to certain rules for the "without this rule" previews.
  */
-export function forbiddenZones(site: Site, c: DistanceContext, h: number, storey: number): ForbiddenPart[] {
+export type PreviewRule = 'road' | 'boundary' | 'plane' | 'strict';
+
+/** Drop the parts of a distance that belong to rules switched off (for "without this rule" previews). */
+function without(d: Distance, off: Set<PreviewRule> | undefined, kind: 'road' | 'edge'): Distance {
+  if (!off || off.size === 0) return d;
+  const keep = d.parts.filter((p) => {
+    if (off.has('strict') && p.name === 'strict 6 m') return false;
+    if (off.has('plane') && p.name === 'height plane') return false;
+    if (kind === 'road' && off.has('road') && (p.name === 'front setback' || p.name === 'all-round')) return false;
+    if (kind === 'edge' && off.has('boundary') && p.name !== 'strict 6 m') return false;
+    return true;
+  });
+  if (!keep.length) return { d: 0, parts: [], governing: 'none' };
+  let best = keep[0];
+  for (const p of keep) if (p.r.value > best.r.value) best = p;
+  return { d: best.r.value, parts: keep, governing: best.name };
+}
+
+export function forbiddenZones(site: Site, c: DistanceContext, h: number, storey: number, off?: Set<PreviewRule>): ForbiddenPart[] {
   const n = site.ring.length;
   const out: ForbiddenPart[] = [];
   const { runs } = roadRuns(site);
   for (const run of runs) {
-    const distance = roadDistance(run.road.width, c, h);
+    const distance = without(roadDistance(run.road.width, c, h), off, 'road');
     out.push({ kind: 'road', edges: run.edges, distance, zone: bufferPolyline(extendedRoadLine(run.line), distance.d) });
   }
   for (let i = 0; i < n; i++) {
@@ -94,14 +112,14 @@ export function forbiddenZones(site: Site, c: DistanceContext, h: number, storey
     if (t.kind === 'road' && runs.some((r) => r.edges.includes(i))) continue;
     const seg = [site.ring[i], site.ring[(i + 1) % n]];
     // An edge tagged road whose road is invalid is treated as a neighbour (conservative).
-    const distance = t.kind === 'water' && t.water ? waterDistance(t.water, c, storey) : neighbourDistance(c, storey);
+    const distance = without(t.kind === 'water' && t.water ? waterDistance(t.water, c, storey) : neighbourDistance(c, storey), off, 'edge');
     out.push({ kind: t.kind === 'water' ? 'water' : 'neighbour', edges: [i], distance, zone: bufferPolyline(seg, distance.d) });
   }
   return out;
 }
 
-export function buildable(site: Site, c: DistanceContext, h: number, storey: number): Region {
-  const zones = forbiddenZones(site, c, h, storey);
+export function buildable(site: Site, c: DistanceContext, h: number, storey: number, off?: Set<PreviewRule>): Region {
+  const zones = forbiddenZones(site, c, h, storey, off);
   return difference([site.ring], union(...zones.map((z) => z.zone)));
 }
 

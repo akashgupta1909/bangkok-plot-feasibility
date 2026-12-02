@@ -82,6 +82,7 @@ export interface Design {
   rooms?: number;
   summary: string;
   warnings: string[];
+  parkingRequired: number;
   /** All driveways (kept off the permeable area). */
   drives: Region;
 }

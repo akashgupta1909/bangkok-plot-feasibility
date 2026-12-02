@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Envelope, Input, Output, Result } from '../engine/types';
-import type { Band } from '../geometry/envelope';
+import type { Band, PreviewRule } from '../geometry/envelope';
 import type { Design } from '../design/types';
 import type { Assumptions, EdgeKind, UseType } from '../rules/types';
 import { EngineClient } from './engineClient';
@@ -38,12 +38,15 @@ export function App() {
   const [zoning, setZoning] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [drawing, setDrawing] = useState(false);
+  const [previewOff, setPreviewOff] = useState<PreviewRule[]>([]);
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapView | null>(null);
   const engineRef = useRef<EngineClient | null>(null);
   const inputRef = useRef(input);
   inputRef.current = input;
   const lastOk = useRef<Output | null>(null);
+  const bandRef = useRef<Band>('h23');
+  const bandChoiceKey = () => (previewOff.length ? bandRef.current : '');
 
   // engine
   useEffect(() => {
@@ -85,10 +88,10 @@ export function App() {
 
   // recompute on every input change (final quality); drags send coarse requests themselves
   useEffect(() => {
-    engineRef.current?.request(input, false);
+    engineRef.current?.request(previewOff.length ? { ...input, preview: { band: bandRef.current, off: previewOff } } : input, false);
     const h = input.plot.length ? '#' + pack(input) : '';
     history.replaceState(null, '', location.pathname + location.search + h);
-  }, [input]);
+  }, [input, previewOff, bandChoiceKey()]);
 
   useEffect(() => {
     mapRef.current?.setPlot(input.plot, input.edges, selEdge, roadWidths(input));
@@ -104,10 +107,11 @@ export function App() {
   }, [shown, selDesign]);
 
   const band: Band = bandChoice !== 'auto' ? bandChoice : design?.band ?? 'h23';
+  bandRef.current = band;
 
   useEffect(() => {
-    mapRef.current?.setResult(shown, { band, design, showEnvelope, previewEnvelope: null });
-  }, [shown, band, design, showEnvelope]);
+    mapRef.current?.setResult(shown, { band, design, showEnvelope, previewEnvelope: previewOff.length && shown?.previewEnvelope?.band === band ? shown.previewEnvelope : null });
+  }, [shown, band, design, showEnvelope, previewOff]);
 
   useEffect(() => mapRef.current?.setZoning(zoning), [zoning]);
 
@@ -252,6 +256,14 @@ export function App() {
             ))}
           </div>
           <label class="check small"><input type="checkbox" checked={showEnvelope} onChange={(e) => setShowEnvelope((e.target as HTMLInputElement).checked)} /> Show allowed space</label>
+          <div class="row gap small">
+            <span class="muted">Preview without:</span>
+            {PREVIEW_RULES.map(([k, label]) => (
+              <label class="check small" style={{ margin: 0 }}><input type="checkbox" checked={previewOff.includes(k)}
+                onChange={(e) => setPreviewOff((p) => ((e.target as HTMLInputElement).checked ? [...p, k] : p.filter((x) => x !== k)))} /> {label}</label>
+            ))}
+          </div>
+          {previewOff.length > 0 && <div class="small" style={{ color: '#b45309' }}>Orange: extra space without the ticked rules (preview only; the checklist is unchanged).</div>}
           {env && <div class="small muted">{BAND_LABEL[band]}: {env.floors.length} storeys, up to {fmt(env.maxHeight, 1)} m, ground plate {fmt(env.floors[0]?.area ?? 0)} m²</div>}
         </div>
         <div class="overlay bottom-right legend">
@@ -298,6 +310,8 @@ export function App() {
     </div>
   );
 }
+
+const PREVIEW_RULES: [PreviewRule, string][] = [['road', 'road setback'], ['boundary', 'boundary setbacks'], ['plane', 'height plane'], ['strict', 'strict 6 m']];
 
 const STATUS_TITLE = { T: 'Read in the legal text', S: 'Secondary source', A: 'Our assumption or interpretation' };
 

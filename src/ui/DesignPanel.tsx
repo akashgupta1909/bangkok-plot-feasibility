@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import type { Output } from '../engine/types';
 import type { Design } from '../design/types';
 import { Section } from './App';
+import { maxFloorArea, requiredOpenSpace, requiredPermeable } from '../rules/rules';
 
 const fmt = (n: number, d = 0) => n.toLocaleString('en', { maximumFractionDigits: d, minimumFractionDigits: d });
 
@@ -35,6 +36,7 @@ export function DesignPanel({ out, design, onSelect }: { out: Output; design: De
           <div class="blocked"><b>{b.name}: not possible.</b> {b.reason}</div>
         ))}
       </Section>
+      {design && <Limits d={design} out={out} />}
       {design && (
         <Section title={`${design.name}: ${tab === 'checks' ? 'checklist' : 'area schedule'}`}>
           <div class="seg small" style={{ marginBottom: '8px' }}>
@@ -92,4 +94,45 @@ function Schedule({ d, plotArea }: { d: Design; plotArea: number }) {
       </tfoot>
     </table>
   );
+}
+
+function Limits({ d, out }: { d: Design; out: Output }) {
+  const S = out.plotArea;
+  const Gmax = maxFloorArea(S).value;
+  const osReq = requiredOpenSpace(S, d.G, kindOfUse(d)).value;
+  const permReq = requiredPermeable(S, d.G, kindOfUse(d)).value;
+  const fpMax = S - osReq;
+  const spaces = d.buildings.reduce((s, b) => s + b.spaces, 0);
+  const req = d.parkingRequired;
+  const bars: [string, number, number, string][] = [
+    ['Floor area', d.G, Gmax, `${fmt(d.G)} of ${fmt(Gmax)} m² (FAR ${fmt(d.far, 2)} of 7)`],
+    ['Footprint', d.footprint, fpMax, `${fmt(d.footprint)} of ${fmt(fpMax)} m² (open space ${fmt(d.openSpace)} ≥ ${fmt(osReq)})`],
+    ['Permeable used', permReq, d.permeable, `needs ${fmt(permReq)} of ${fmt(d.permeable)} m² available`],
+    ['Parking', req, spaces, `needs ${req} of ${spaces} spaces provided`],
+  ];
+  if (d.kind !== 'B') {
+    const big = Math.max(...d.schedule.reduce((m, r) => m.set(r.building, (m.get(r.building) ?? 0) + r.gross), new Map<string, number>()).values());
+    bars.push(['Per building', big, 10000, `${fmt(big)} of < 10,000 m² (above it the strict regime applies)`]);
+  }
+  return (
+    <Section title="Limits used">
+      <div class="bars">
+        {bars.map(([label, used, allowed, text]) => {
+          const pct = allowed > 0 ? Math.min(1, used / allowed) : 0;
+          return (
+            <div class="bar-row">
+              <span class="bar-label">{label}</span>
+              <span class="bar"><span class={'fill' + (pct > 0.98 ? ' full' : '')} style={{ width: `${pct * 100}%` }} /></span>
+              <span class="bar-text small">{text}</span>
+            </div>
+          );
+        })}
+      </div>
+    </Section>
+  );
+}
+
+function kindOfUse(d: Design): 'condo' | 'office' | 'hotel' | 'retail' {
+  for (const b of d.buildings) for (const f of b.floors) if (f.use !== 'parking' && f.use !== 'lobby') return f.use;
+  return 'condo';
 }

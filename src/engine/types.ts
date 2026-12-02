@@ -1,6 +1,6 @@
 // Input and output of one computation (runs in the worker).
 import type { Region } from '../geometry/clip';
-import type { Band } from '../geometry/envelope';
+import type { Band, PreviewRule } from '../geometry/envelope';
 import type { LngLat } from '../geometry/plot';
 import type { BlockedDesign, Design } from '../design/types';
 import type { Assumptions, EdgeTag, RetailKind, Road, UseType } from '../rules/types';
@@ -16,6 +16,8 @@ export interface Input {
   transit: boolean;
   zoneConfirmed: boolean;
   assumptions: Assumptions;
+  /** Envelope preview with some rules switched off (display only; never changes checks). */
+  preview?: { band: Band; off: PreviewRule[] };
 }
 
 export interface Floor {
@@ -65,6 +67,7 @@ export interface Output {
   warnings: string[];
   notChecked: string[];
   envelopes: Envelope[];
+  previewEnvelope?: Envelope;
   blocked?: string; // whole-plot block (spec 2.9)
   designs: Design[];
   blockedDesigns: BlockedDesign[];
