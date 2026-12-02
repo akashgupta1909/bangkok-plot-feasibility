@@ -200,7 +200,10 @@ from the polygons shown, round only for display. FAR = G / S.
   used/allowed bars. Toggles never change the checklist.
 
 ## 7. Technical
-- TypeScript, Vite, MapLibre GL, a draw library, Three.js (or react-three-fiber), Vitest. Static host.
+- TypeScript, Vite, Preact, MapLibre GL, Clipper2 (`@countertype/clipper2-ts`), Vitest. Static host.
+- 3D is MapLibre fill-extrusion, not Three.js: envelope, designs and context buildings share one renderer and camera.
+  Plot drawing and editing are our own (no draw library). Context buildings: tile features are merged by height, so
+  they are split into single polygons, kept within 350 m, and those overlapping the plot are removed.
 - `rules/` and `geometry/` pure and tested; `design/` generator + checker; `worker.ts`; `ui/`.
 - Recompute in a web worker; discard stale results. Targets [A]: update < 200 ms while dragging (coarse), final
   < 1 s; 3D at 60 fps on a normal laptop (merge context buildings into one mesh).
