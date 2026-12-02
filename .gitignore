@@ -1,0 +1,7 @@
+private/
+docs/brief.md
+.env*
+.DS_Store
+node_modules/
+dist/
+docs/kickoff-prompts.md
