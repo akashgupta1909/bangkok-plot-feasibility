@@ -107,14 +107,40 @@ export function forbiddenZones(site: Site, c: DistanceContext, h: number, storey
     const distance = without(roadDistance(run.road.width, c, h), off, 'road');
     out.push({ kind: 'road', edges: run.edges, distance, zone: bufferPolyline(extendedRoadLine(run.line), distance.d) });
   }
+  // Non-road edges, grouped into runs of consecutive edges with the same distance: one polyline buffer with round
+  // joins equals the union of the edges' round-ended buffers, at a fraction of the cost.
+  const onRoad = new Set(runs.flatMap((r) => r.edges));
+  const items: { i: number; kind: 'water' | 'neighbour'; distance: Distance }[] = [];
   for (let i = 0; i < n; i++) {
+    if (onRoad.has(i)) continue;
     const t = site.tags[i];
-    if (t.kind === 'road' && runs.some((r) => r.edges.includes(i))) continue;
-    const seg = [site.ring[i], site.ring[(i + 1) % n]];
     // An edge tagged road whose road is invalid is treated as a neighbour (conservative).
     const distance = without(t.kind === 'water' && t.water ? waterDistance(t.water, c, storey) : neighbourDistance(c, storey), off, 'edge');
-    out.push({ kind: t.kind === 'water' ? 'water' : 'neighbour', edges: [i], distance, zone: bufferPolyline(seg, distance.d) });
+    items.push({ i, kind: t.kind === 'water' ? 'water' : 'neighbour', distance });
   }
+  // start grouping after a break so a run that wraps past edge 0 stays together
+  const breakAt = items.findIndex((it, k) => {
+    const prev = items[(k - 1 + items.length) % items.length];
+    return prev.i !== (it.i - 1 + n) % n || prev.distance.d !== it.distance.d || prev.kind !== it.kind;
+  });
+  const ordered = breakAt > 0 ? [...items.slice(breakAt), ...items.slice(0, breakAt)] : items;
+  let group: typeof items = [];
+  const flush = () => {
+    if (!group.length) return;
+    const pts = [site.ring[group[0].i], ...group.map((g) => site.ring[(g.i + 1) % n])];
+    const d = group[0].distance;
+    out.push({ kind: group[0].kind, edges: group.map((g) => g.i), distance: d, zone: bufferPolyline(pts, d.d) });
+    group = [];
+  };
+  for (const it of ordered) {
+    const last = group[group.length - 1];
+    if (last && (last.i + 1) % n === it.i && last.distance.d === it.distance.d && last.kind === it.kind && group.length < n) group.push(it);
+    else {
+      flush();
+      group.push(it);
+    }
+  }
+  flush();
   return out;
 }
 

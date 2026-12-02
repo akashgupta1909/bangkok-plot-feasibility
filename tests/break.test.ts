@@ -49,6 +49,7 @@ describe('break tests', () => {
     ['office', mk([[0, 0], [60, 0], [60, 50], [0, 50]], { 0: 'r' }, [road('r', 16)], { use: 'office' })],
     ['hotel', mk([[0, 0], [60, 0], [60, 50], [0, 50]], { 0: 'r' }, [road('r', 12)], { use: 'hotel' })],
     ['retail', mk([[0, 0], [60, 0], [60, 50], [0, 50]], { 0: 'r' }, [road('r', 12)], { use: 'retail' })],
+    ['80-corner circle', mk(Array.from({ length: 80 }, (_, i) => [40 * Math.cos((i / 80) * 2 * Math.PI), 40 * Math.sin((i / 80) * 2 * Math.PI)] as [number, number]), Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i, 'r'])), [road('r', 12)])],
     ['water edge', mk([[0, 0], [40, 0], [40, 50], [0, 50]], { 0: 'r' }, [road('r', 12)])],
   ];
   cases[cases.length - 1][1].edges[2] = { kind: 'water', water: { width: 30, lakeOrSea: false } };
