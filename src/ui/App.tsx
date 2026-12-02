@@ -39,6 +39,7 @@ export function App() {
   const [status, setStatus] = useState<string | null>(null);
   const [drawing, setDrawing] = useState(false);
   const [previewOff, setPreviewOff] = useState<PreviewRule[]>([]);
+  const [legendOpen, setLegendOpen] = useState(() => window.innerWidth > 1500);
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapView | null>(null);
   const engineRef = useRef<EngineClient | null>(null);
@@ -266,7 +267,8 @@ export function App() {
           {previewOff.length > 0 && <div class="small" style={{ color: '#b45309' }}>Orange: extra space without the ticked rules (preview only; the checklist is unchanged).</div>}
           {env && <div class="small muted">{BAND_LABEL[band]}: {env.floors.length} storeys, up to {fmt(env.maxHeight, 1)} m, ground plate {fmt(env.floors[0]?.area ?? 0)} m²</div>}
         </div>
-        <div class="overlay bottom-right legend">
+        <details class="overlay bottom-right legend" open={legendOpen} onToggle={(e) => setLegendOpen((e.target as HTMLDetailsElement).open)}>
+          <summary>Legend</summary>
           <div><span class="swatch" style={{ background: EDGE_COLORS.road }} /> road edge</div>
           <div><span class="swatch" style={{ background: EDGE_COLORS.neighbour }} /> neighbour</div>
           <div><span class="swatch" style={{ background: EDGE_COLORS.water }} /> water</div>
@@ -274,8 +276,9 @@ export function App() {
           <div><span class="swatch line" style={{ borderColor: '#1f6feb' }} /> ground setback line</div>
           <div><span class="swatch" style={{ background: '#d9534f', opacity: 0.4 }} /> fire lane</div>
           <div><span class="swatch" style={{ background: '#7cb36b' }} /> permeable planting</div>
+          <div><span class="swatch line" style={{ borderColor: '#d9534f' }} /> 12 m access strip (towers)</div>
           <div class="muted">Context heights approximate (map tiles)</div>
-        </div>
+        </details>
         {status && <div class="overlay status" onClick={() => setStatus(null)}>{status}</div>}
         {coarse && <div class="overlay busy">updating…</div>}
       </main>

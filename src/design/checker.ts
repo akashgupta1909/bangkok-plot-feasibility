@@ -33,6 +33,7 @@ export interface Measured {
   permeable: number;
   permeableRegion: Region;
   fireLanes: Region;
+  strips: Region;
   facts: { name: string; hSlab: number; hTop: number; storeys: number; area: number; strict: boolean; ctx: DistanceContext; required: number; provided: number; exclParking: number }[];
   units: number;
   rooms: number;
@@ -79,6 +80,7 @@ export function check(inp: CheckInput): Measured {
   const { site, runs, a } = inp;
   const S = area([site.ring]);
   const rows: CheckRow[] = [];
+  const strips: Region = [];
   const row = (r: CheckRow) => rows.push(r);
   const plot: Region = [site.ring];
   const n = site.ring.length;
@@ -173,7 +175,15 @@ export function check(inp: CheckInput): Measured {
       const best = ok.reduce((m, r) => Math.max(m, r.frontage), 0);
       row({ id: `sfront-${b.id}`, rule: 'Strict: frontage on that road', building: tag, required: '≥ 12 m', actual: `${f1(best)} m`, pass: best >= 12 - TOL, source: 'MR33 cl.2', status: 'T' });
       const ground = groundOf(b);
-      const strip = ok.some((r) => hasAccessStrip(site, r, ground).ok);
+      let strip = false;
+      for (const r of ok) {
+        const st = hasAccessStrip(site, r, ground);
+        if (st.ok) {
+          strip = true;
+          if (st.at) strips.push(st.at);
+          break;
+        }
+      }
       row({ id: `sstrip-${b.id}`, rule: 'Strict: 12 m clear strip to the building', building: tag, required: '12 m wide, inside the plot', actual: strip ? 'found' : 'none', pass: strip, source: 'MR33 cl.2 para 3', status: 'T' });
       const lane = fireLane(ground);
       const outside = area(difference(lane, plot));
@@ -241,6 +251,7 @@ export function check(inp: CheckInput): Measured {
   return {
     rows, pass: rows.every((r) => r.pass), G, footprint, footprintArea, openSpace, permeable, permeableRegion,
     fireLanes: lanes,
+    strips: intersect(union(strips), plot),
     facts: facts.map((f) => ({ name: f.name, hSlab: f.hSlab, hTop: f.hTop, storeys: f.storeys, area: f.area, strict: f.strict, ctx: f.ctx, required: f.required, provided: f.provided, exclParking: f.exclParking })),
     units, rooms,
   };

@@ -357,7 +357,7 @@ export class MapView {
       const q = this.plot[(i + 1) % n];
       const t = this.edges[i] ?? { kind: 'neighbour' };
       const L = lenOf(p, q);
-      const label = t.kind === 'road' ? `${L.toFixed(1)} m · road ${this.roadWidths[t.roadId ?? ''] ?? '?'} m` : t.kind === 'water' ? `${L.toFixed(1)} m · water` : `${L.toFixed(1)} m`;
+      const label = `${i + 1} · ${L.toFixed(1)} m${t.kind === 'road' ? ` · road ${this.roadWidths[t.roadId ?? ''] ?? '?'} m` : t.kind === 'water' ? ' · water' : ''}`;
       return { type: 'Feature', properties: { i, color: EDGE_COLORS[t.kind], sel: i === this.selectedEdge, label }, geometry: { type: 'LineString', coordinates: [c(p), c(q)] } };
     })));
     (this.map.getSource('vertices') as GeoJSONSource).setData(fc(this.plot.map((p, i) => ({
@@ -399,6 +399,7 @@ export class MapView {
     const d = v.design;
     set('firelane', fc(d && d.fireLanes.length ? [{ type: 'Feature', properties: {}, geometry: geom(d.fireLanes) }] : []));
     set('permeable', fc(d ? [{ type: 'Feature', properties: {}, geometry: geom(d.permeableRegion) }] : []));
+    set('strip', fc(d && d.accessStrips.length ? [{ type: 'Feature', properties: {}, geometry: geom(d.accessStrips) }] : []));
     set('design', fc(d ? designFeatures(d, geom) : []));
     this.refreshContext();
   }

@@ -774,7 +774,7 @@ export class Generator {
     return {
       id: `${c.kind}-${c.family}`, kind: c.kind, name, variant: c.variant, band: c.band, buildings, checks: m.rows, pass: m.pass,
       schedule, G: m.G, far: m.G / this.S, sellable, footprint: m.footprintArea, openSpace: m.openSpace, permeable: m.permeable,
-      fireLanes: m.fireLanes, permeableRegion: m.permeableRegion, units: m.units, rooms: m.rooms, summary, warnings, drives,
+      fireLanes: m.fireLanes, accessStrips: m.strips, permeableRegion: m.permeableRegion, units: m.units, rooms: m.rooms, summary, warnings, drives,
       parkingRequired: m.facts.reduce((s, f) => s + f.required, 0),
     };
   }

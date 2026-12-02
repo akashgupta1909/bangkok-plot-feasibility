@@ -77,6 +77,8 @@ export interface Design {
   openSpace: number;
   permeable: number;
   fireLanes: Region;
+  /** 12 m access strips of strict buildings (MR33 cl.2 para 3). */
+  accessStrips: Region;
   permeableRegion: Region;
   units?: number;
   rooms?: number;
