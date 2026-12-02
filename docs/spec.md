@@ -171,7 +171,7 @@ buildings); keep the scheme with the most sellable area that passes all checks. 
 |---|---|---|
 | A Low-rise | One building, H_slab < 23 and < 10,000 m2. Shape variants: bar, L, courtyard | Works on narrow roads |
 | B Podium + tower | Strict regime; podium holds parking; podium also 6 m clear and inside the fire lane | Needs W >= 10, 12 m frontage and 12 m access strip |
-| C Separate low-rise blocks | Two or more buildings, each < 23 m and < 10,000 m2, spaced per 2.5. No shared basement or podium; each has its own parking and ramp. Shown only when A is capped by the 10,000 m2 limit | Small gain on small plots (about +5% on T2); worthwhile from about 3,500 m2 |
+| C Separate low-rise blocks | Two or more buildings, each < 23 m and < 10,000 m2, spaced per 2.5. No shared basement or podium; each has its own parking and ramp. Shown only when A is capped by the 10,000 m2 limit. A rear block needs its own 6 m drive past the front block, and must pass cl.53 itself (2.6), so a block more than 20 m from the road fails [A] | Small gain on small plots (about +5% on T2); worthwhile from about 3,500 m2 |
 
 - Show at least two passing schemes: the best of each passing design, topped up with A's other shape variants.
 - A blocked design shows the specific rule and numbers ("Tower needs a 10 m road; this one is 8 m").
@@ -232,6 +232,9 @@ Rectangle R: 40 m (south edge, road) x 50 m, S = 2,000 m2. Other edges neighbour
   building is capped below 10,000 m2 including basements and parking. Design C shows: two blocks 34 x 19.5 with a
   6 m gap = 1,326 footprint. The front block steps back for the height plane: floor 7 (wall top 20.1) at 2.05 m,
   floor 8 (parapet 24.1) at 4.05 m from the road. Total 10,608 - 1.7 - 69.7 = about 10,537 m2.
+  Built finding (2 Dec): with cl.53 applied to every building (2.6), the rear block (> 20 m from the road) fails,
+  and side-by-side blocks on a 40 m frontage miss cl.53 by 0.75 m, so C is blocked on R. The capacity figure above
+  stands as geometry only.
 
 **T3: L-shape** (0,0) (40,0) (40,20) (20,20) (20,50) (0,50), S = 1,400, south road W = 12, strict, h = 30
 - All edges 6 m: area = 224 + 240 + (36 - 9 pi) = **471.7 m2** (rounded inner corner). Mitred result 464 is wrong.
