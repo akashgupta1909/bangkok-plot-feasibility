@@ -1,4 +1,7 @@
-private/
+private/*
+!private/transcripts/
+private/transcripts/*
+!private/transcripts/redacted/
 docs/brief.md
 .env*
 .DS_Store
