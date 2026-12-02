@@ -13,6 +13,9 @@ export interface DesignFloor {
   use: FloorUse;
   /** Part of the plate that is balcony (drawn, counted in G and footprint). */
   balcony: Region;
+  /** Floor area used for parking (bays, aisles, ramps), and spaces it holds. */
+  parkingArea: number;
+  spaces: number;
 }
 
 export interface DesignBuilding {
@@ -30,6 +33,8 @@ export interface DesignBuilding {
   drive: Region;
   /** Parking spaces provided. */
   spaces: number;
+  /** Design regime: strict rules applied to this building. */
+  strict: boolean;
 }
 
 export interface CheckRow {
@@ -76,6 +81,9 @@ export interface Design {
   units?: number;
   rooms?: number;
   summary: string;
+  warnings: string[];
+  /** All driveways (kept off the permeable area). */
+  drives: Region;
 }
 
 export interface BlockedDesign {

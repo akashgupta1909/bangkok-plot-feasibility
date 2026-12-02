@@ -79,6 +79,7 @@ export function App() {
       },
     }, center);
     mapRef.current = mv;
+    if (import.meta.env.DEV) (window as unknown as { __mv: MapView }).__mv = mv;
     void mv.init();
   }, []);
 

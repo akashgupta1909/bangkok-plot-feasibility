@@ -6,9 +6,9 @@ import {
 import { centroidLngLat, isPlotError, makeProjection, normalisePlot } from '../geometry/plot';
 import {
   allRoundDistance, frontSetback, maxFloorArea, requiredOpenSpace, requiredPermeable,
-  strictRoadWidthRequired, validRoadWidth, type DistanceContext,
+  lowFloorHeights, strictRoadWidthRequired, validRoadWidth, type DistanceContext,
 } from '../rules/rules';
-import type { Assumptions, EdgeTag } from '../rules/types';
+import type { Assumptions, EdgeTag, UseType } from '../rules/types';
 import { generateDesigns } from '../design/generate';
 import type { Envelope, EdgeInfo, Floor, Input, Result, RuleRow } from './types';
 
@@ -20,11 +20,12 @@ export interface Level {
 }
 
 /** Low-rise storeys: ground + typical floors. */
-export function lowRiseLevels(a: Assumptions, storeys: number, typical = a.lowTypicalFloor): Level[] {
+export function lowRiseLevels(a: Assumptions, storeys: number, use: UseType = 'condo'): Level[] {
   const out: Level[] = [];
   let base = 0;
+  const fh = lowFloorHeights(a, use);
   for (let s = 1; s <= storeys; s++) {
-    const h = s === 1 ? a.lowGroundFloor : typical;
+    const h = s === 1 ? fh.ground : fh.typical;
     const slab = base + h;
     out.push({ storey: s, base, slab, top: s === storeys ? slab + a.parapet : slab });
     base = slab;
@@ -45,10 +46,10 @@ export function towerLevels(a: Assumptions, storeys: number, typical: number, gr
 }
 
 /** Largest storey count whose top (roof + parapet) stays within maxTop, and slab < maxSlab. */
-function storeysWithin(a: Assumptions, maxTop: number, maxSlab: number): number {
+function storeysWithin(a: Assumptions, maxTop: number, maxSlab: number, use: UseType): number {
   let n = 0;
   for (let s = 1; s < 60; s++) {
-    const lv = lowRiseLevels(a, s);
+    const lv = lowRiseLevels(a, s, use);
     const last = lv[lv.length - 1];
     if (last.top <= maxTop + 1e-9 && last.slab < maxSlab - 1e-9) n = s;
     else break;
@@ -62,7 +63,7 @@ const BAND_LIMITS: Record<Exclude<Band, 'strict'>, { top: number; slab: number }
   h23: { top: 1000, slab: 23 },
 };
 
-export function envelopeFor(site: Site, band: Band, a: Assumptions, coarse: boolean, typicalTower: number): Envelope {
+export function envelopeFor(site: Site, band: Band, a: Assumptions, coarse: boolean, typicalTower: number, use: UseType = 'condo'): Envelope {
   const def = BANDS.find((b) => b.id === band)!;
   const ctx: DistanceContext = def.ctx;
   const floors: Floor[] = [];
@@ -73,7 +74,7 @@ export function envelopeFor(site: Site, band: Band, a: Assumptions, coarse: bool
     levels = towerLevels(a, 200, typicalTower);
   } else {
     const lim = BAND_LIMITS[band];
-    levels = lowRiseLevels(a, storeysWithin(a, lim.top, lim.slab));
+    levels = lowRiseLevels(a, storeysWithin(a, lim.top, lim.slab, use), use);
   }
   // In the strict band only the height plane changes with h, so each floor is computed at its own top; when
   // coarse, compute every third floor and reuse it below (still conservative: area never grows with h).
@@ -174,7 +175,7 @@ export function compute(input: Input, coarse = false): Result {
     blocked = 'No public road frontage. Access and front open space rules (BKK cl.52(6)) are not modelled.';
 
   const typical = a.towerFloor[input.use];
-  const envelopes = (['h9', 'h15', 'h23', 'strict'] as Band[]).map((b) => envelopeFor(site, b, a, coarse, typical));
+  const envelopes = (['h9', 'h15', 'h23', 'strict'] as Band[]).map((b) => envelopeFor(site, b, a, coarse, typical, input.use));
 
   const gen = blocked
     ? { designs: [], blocked: [], noDesignReason: blocked }

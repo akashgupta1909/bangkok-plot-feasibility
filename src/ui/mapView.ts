@@ -177,15 +177,15 @@ export class MapView {
         'text-offset': [0, -1], 'text-allow-overlap': true,
       }, paint: { 'text-color': '#222', 'text-halo-color': '#fff', 'text-halo-width': 1.5 } });
 
+    m.addLayer({ id: 'design', type: 'fill-extrusion', source: 'design', paint: {
+      'fill-extrusion-color': ['get', 'color'], 'fill-extrusion-height': ['get', 'top'], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-opacity': 1,
+      'fill-extrusion-vertical-gradient': true,
+    } });
     m.addLayer({ id: 'envelope', type: 'fill-extrusion', source: 'envelope', paint: {
       'fill-extrusion-color': '#3b82f6', 'fill-extrusion-height': ['get', 'top'], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-opacity': 0.16,
     } });
     m.addLayer({ id: 'preview', type: 'fill-extrusion', source: 'preview', paint: {
       'fill-extrusion-color': '#f59e0b', 'fill-extrusion-height': ['get', 'top'], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-opacity': 0.35,
-    } });
-    m.addLayer({ id: 'design', type: 'fill-extrusion', source: 'design', paint: {
-      'fill-extrusion-color': ['get', 'color'], 'fill-extrusion-height': ['get', 'top'], 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-opacity': 1,
-      'fill-extrusion-vertical-gradient': true,
     } });
 
     m.addLayer({ id: 'draft', type: 'line', source: 'draft', paint: { 'line-color': '#111', 'line-width': 2, 'line-dasharray': [2, 1] } });
@@ -514,8 +514,10 @@ function designFeatures(d: Design, geom: (r: Region) => GeoJSON.MultiPolygon): G
       F(core, f.base, f.top - 0.12, color);
       F(f.balcony, f.base, f.base + 1.1, '#9aa6ae'); // balcony slab and balustrade
       F(f.balcony, f.top - 0.12, f.top - 0.1, '#9aa6ae');
-      // floor line
-      F(offset(f.region, 0.05, 'miter'), f.top - 0.12, f.top, '#6f7780');
+      // floor line: a thin band at the slab edge
+      const outer = offset(f.region, 0.05, 'miter');
+      F(difference(outer, offset(f.region, -0.4, 'miter')), f.top - 0.12, f.top, '#6f7780');
+      if (f === b.floors[b.floors.length - 1]) F(f.region, f.top - 0.12, f.top, '#c9cdd1'); // roof slab
     }
     const roofFloor = b.floors[b.floors.length - 1];
     if (roofFloor) {

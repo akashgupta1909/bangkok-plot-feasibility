@@ -282,6 +282,12 @@ export function condoEiaLikely(units: number, area: number): boolean {
 
 export const MIN_FLOOR_HEIGHT: Record<UseType, number> = { condo: 2.6, hotel: 2.6, office: 3.0, retail: 3.5 };
 
+/** Low-rise floor heights for a use: the assumption, raised to the legal minimum for that use. */
+export function lowFloorHeights(a: { lowGroundFloor: number; lowTypicalFloor: number }, use: UseType) {
+  const min = MIN_FLOOR_HEIGHT[use];
+  return { ground: Math.max(a.lowGroundFloor, min), typical: Math.max(a.lowTypicalFloor, min) };
+}
+
 export const ROAD_WIDTH_MIN = 2;
 export const ROAD_WIDTH_MAX = 100;
 export function validRoadWidth(W: number): boolean {
